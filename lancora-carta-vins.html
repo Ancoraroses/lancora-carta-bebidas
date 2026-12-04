@@ -255,7 +255,15 @@ function parseCSV(text){
   return out.map(r=>Object.fromEntries(head.map((h,i)=>[h,(r[i]||'').trim()])));
 }
 
-let WINES = prep(WINES_LOCAL);
+// Disponibilidad en directo: la marca el equipo en Lancora-Hub/bodega (Firebase, carta-estado/_vinos)
+const LIVE_URL = 'https://lancora-social-default-rtdb.europe-west1.firebasedatabase.app/carta-estado.json';
+let BASE = prep(WINES_LOCAL), LIVE = null, EXTRA = [];
+function applyLive(){
+  const st = (LIVE && LIVE._vinos) || {};
+  WINES = BASE.filter(w => !st[w.id] || st[w.id].e === 'si').concat(EXTRA);
+}
+let WINES = [];
+applyLive();
 const F = {tipo:null, q:'', zona:new Set(), uva:new Set(), est:new Set(), copas:false};
 
 function bottle(w){
@@ -351,9 +359,19 @@ document.addEventListener('click',e=>{
 });
 document.getElementById('q').addEventListener('input',e=>{ F.q=e.target.value.trim(); renderTypes(); renderList(); });
 
-renderAll();
+let drawn=false; const draw=()=>{ applyLive(); renderAll(); drawn=true; };
+const firstDraw=setTimeout(()=>{ if(!drawn) draw(); },2500);
+fetch(LIVE_URL,{cache:'no-store'}).then(r=>r.ok?r.json():Promise.reject()).then(d=>{
+  LIVE=d||{};
+  const nv=(LIVE._vinosNuevos)||{};
+  EXTRA=prep(Object.keys(nv).map(k=>nv[k]).filter(x=>x&&x.e==='si'&&x.botella).map(x=>({
+    id:'N'+String(x.t||''), nombre:x.nombre, bodega:x.bodega||'', do:x.do||'', zona:x.do||'',
+    uvas:x.uvas||'', tipo:x.tipo, copa:x.copa||'', botella:x.botella, estilo:x.estilo||'', maridaje:x.maridaje||''
+  })));
+  clearTimeout(firstDraw); draw();
+}).catch(()=>{ clearTimeout(firstDraw); if(!drawn) draw(); });
 if(SHEET_CSV_URL){
-  fetch(SHEET_CSV_URL,{cache:'no-store'}).then(r=>r.ok?r.text():Promise.reject()).then(t=>{ const w=prep(parseCSV(t)); if(w.length){ WINES=w; renderAll(); } }).catch(()=>{});
+  fetch(SHEET_CSV_URL,{cache:'no-store'}).then(r=>r.ok?r.text():Promise.reject()).then(t=>{ const w=prep(parseCSV(t)); if(w.length){ BASE=w; draw(); } }).catch(()=>{});
 }
 </script>
 
